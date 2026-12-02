@@ -168,6 +168,11 @@ function SustentaSampa({ userId }: { userId: string }) {
     avatar_color: string;
   } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // Modo "ajustar localização": o toque/clique no mapa define a posição manualmente
+  // (útil no computador, que não tem GPS e estima a posição pelo IP/Wi-Fi).
+  const [adjusting, setAdjusting] = useState(false);
+  const adjustingRef = useRef(false);
+  const manualPosRef = useRef<(lat: number, lng: number) => void>(() => {});
   const [sending, setSending] = useState(false);
   const [limitUntil, setLimitUntil] = useState<number | null>(null);
   const [reportsLeft, setReportsLeft] = useState<number | null>(null);
@@ -332,6 +337,9 @@ function SustentaSampa({ userId }: { userId: string }) {
       mapRef.current = map;
       map.on("zoomend", () => {
         heatRef.current?.setOptions(heatOptions(map.getZoom(), map.getCenter().lat));
+      });
+      map.on("click", (e: any) => {
+        if (adjustingRef.current) manualPosRef.current(e.latlng.lat, e.latlng.lng);
       });
       refresh();
 
@@ -544,6 +552,35 @@ function SustentaSampa({ userId }: { userId: string }) {
     );
   }
 
+  function toggleAdjusting() {
+    const next = !adjustingRef.current;
+    adjustingRef.current = next;
+    setAdjusting(next);
+    if (next) {
+      setToast("Toque no mapa no ponto onde você está.");
+      setTimeout(() => setToast(null), 3500);
+    }
+  }
+
+  manualPosRef.current = (lat: number, lng: number) => {
+    const map = mapRef.current;
+    const L = (window as any).L;
+    if (!map || !L) return;
+    coordsRef.current = { lat, lng };
+    setCoords({ lat, lng });
+    placeUserDot(L, map, userMarkerRef, lat, lng);
+    map.setView([lat, lng], Math.max(map.getZoom(), 15));
+    refresh();
+    setCepLoading(true);
+    resolveCepFromCoords(lat, lng)
+      .then(setCepInfo)
+      .finally(() => setCepLoading(false));
+    adjustingRef.current = false;
+    setAdjusting(false);
+    setToast("Localização ajustada manualmente.");
+    setTimeout(() => setToast(null), 3000);
+  };
+
   const riskToken = risk ? RISK_TOKEN[risk.level] : "risk-low";
 
   return (
@@ -636,6 +673,18 @@ function SustentaSampa({ userId }: { userId: string }) {
               className="absolute bottom-3 left-3 z-[1000] flex h-12 w-12 items-center justify-center rounded-full border-4 border-border bg-background text-xl shadow-lg"
             >
               📍
+            </button>
+            <button
+              type="button"
+              onClick={toggleAdjusting}
+              aria-pressed={adjusting}
+              aria-label="Ajustar minha localização no mapa"
+              title="Ajustar minha localização no mapa"
+              className={`absolute bottom-3 left-[68px] z-[1000] flex h-12 items-center justify-center rounded-full border-4 border-border px-4 text-sm font-black shadow-lg ${
+                adjusting ? "bg-primary text-primary-foreground" : "bg-background"
+              }`}
+            >
+              {adjusting ? "Toque no mapa…" : "🎯 Ajustar"}
             </button>
           </div>
 
